@@ -1,0 +1,14 @@
+[Unit]
+Description=open-s1g-mesh: 802.11s S1G mesh point + BATMAN-adv bring-up
+After=network-online.target local-fs.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/s1g-mesh/scripts/mesh-up.sh
+ExecStop=/opt/s1g-mesh/scripts/mesh-down.sh
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target

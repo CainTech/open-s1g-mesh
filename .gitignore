@@ -1,0 +1,5 @@
+# local configs and build output
+/mesh.conf
+*.local
+*.log
+__pycache__/

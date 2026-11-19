@@ -1,0 +1,73 @@
+# open-s1g-mesh - mesh settings for this node
+#
+# Copy to /etc/s1g-mesh/mesh.conf (install.sh does this the first time), then edit it.
+# The file is read by bash, so use KEY="value" with no spaces around "=".
+# Keep it root-only (chmod 600): it holds the mesh password.
+#
+# NOTHING IN THIS FILE IS A SAFE DEFAULT FOR YOUR COUNTRY. Read SAFETY-AND-REGULATORY.md first.
+# The scripts refuse to start until COUNTRY, the channel settings, the mesh password and
+# REGULATORY_CONFIRMED are set by you.
+
+###############################################################################
+# 1. Region (REQUIRED - no default)
+###############################################################################
+
+# ISO 3166-1 alpha-2 country code where the radios will operate, e.g. "US".
+COUNTRY=""
+
+# Country/region code passed to the Morse Micro driver (module option country=) and to
+# wpa_supplicant_s1g. Leave empty to use COUNTRY. Some regions use a code that differs from the
+# ISO country; check the driver's supported codes for your release.
+MORSE_COUNTRY=""
+
+# Set to "yes" only after you have checked that the channel, bandwidth, module, antenna and any
+# amplifier below are permitted where you operate (see SAFETY-AND-REGULATORY.md). The scripts
+# will not bring up the radio until this is "yes".
+REGULATORY_CONFIRMED="no"
+
+###############################################################################
+# 2. S1G mesh (identical on EVERY node of one mesh)
+###############################################################################
+
+# Mesh ID (802.11s "ssid"). Pick your own; it is broadcast.
+MESH_ID=""
+
+# WPA3-SAE mesh password. At least 12 characters. No double quotes, backslashes or newlines.
+MESH_PASSWORD=""
+
+# S1G channel number, operating bandwidth in MHz (1, 2, 4 or 8) and global operating class.
+# There are deliberately no defaults. For COUNTRY="US" the scripts check that CHANNEL is a valid
+# US S1G channel for the bandwidth and fill in OP_CLASS if you leave it empty
+# (1 MHz: 68, 2 MHz: 69, 4 MHz: 70, 8 MHz: 71).
+# Example used in the reference US deployment: CHANNEL="44" CHWIDTH_MHZ="8" (centre 924 MHz).
+# Outside the US you must set all three yourself from your regulator's rules.
+CHANNEL=""
+CHWIDTH_MHZ=""
+OP_CLASS=""
+
+# Primary channel width: 1 (2 MHz primary) or 0 (1 MHz primary). Empty = 1, or 0 for 1 MHz
+# operation. Primary 1 MHz channel index inside the operating channel (usually 0).
+S1G_PRIM_CHWIDTH=""
+S1G_PRIM_1MHZ_CHAN_INDEX="0"
+
+# Peers below this RSSI (dBm) are not linked. Max 802.11s peer links per node.
+MESH_RSSI_THRESHOLD="-95"
+MAX_PEER_LINKS="10"
+
+# BATMAN-adv routing algorithm: BATMAN_IV (default) or BATMAN_V. Every node must use the same one
+# (OpenMANET, for example, uses BATMAN_V).
+BATMAN_ALGO="BATMAN_IV"
+
+# There is intentionally NO transmit-power setting. The Morse driver applies the limits from the
+# country code and the board configuration file (BCF). Do not raise power by other means.
+
+###############################################################################
+# 3. This node
+###############################################################################
+
+# Optional address for bat0 in CIDR form, unique per node, e.g. "10.250.0.11/24".
+# Empty = no address: bat0 is a plain layer-2 link, ready for your own bridge or DHCP.
+BAT0_ADDRESS=""
+
+# S1G interface. Empty = auto-detect by Morse Micro MAC prefix.
+IF_S1G=""
