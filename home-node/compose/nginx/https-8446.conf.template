@@ -1,0 +1,11 @@
+server {
+    listen 8446 ssl;
+    server_name _;
+    include includes.d/opentakserver_certificate;
+
+    location /Marti/api/tls {
+        include includes.d/proxy_params;
+        proxy_http_version 1.1;
+        proxy_pass http://127.0.0.1:8081;
+    }
+}

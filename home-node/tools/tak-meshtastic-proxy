@@ -1,0 +1,186 @@
+#!/opt/s1g-home-node/venv/bin/python3
+"""TAK <-> Meshtastic gateway with MQTT client proxy over USB (open-s1g-mesh home node).
+One process holds the radio's USB port and does three jobs:
+  1. the stock tak-meshtastic-gateway (ATAK multicast <-> LoRa), unchanged;
+  2. uplink: the radio (mqtt.proxy_to_client_enabled) hands its MQTT uplink to us over USB and we publish it to
+     OpenTAKServer's broker (127.0.0.1:1883) as user "meshtastic", so OTS shows Meshtastic nodes in ATAK;
+  3. downlink (ATAK -> LoRa): OTS publishes ATAK traffic for Meshtastic on amq.topic
+     opentakserver.2.e.<channel>.outgoing; we read it over AMQP, decide what goes where, throttle, encrypt with the
+     channel key and hand it to the radio:
+       - private channel: ATAK chat; positions at most every MESH_POSITION_EVERY_S per user; node names every 3 h;
+       - public channel: ONLY chat text that starts with MESH_PUBLIC_PREFIX (prefix removed). Never positions.
+Settings come from the environment (systemd EnvironmentFile /etc/s1g-home-node/gateway.env).
+Secrets: /etc/s1g-home-node/mqtt-meshtastic.secret and private-channel.key (root 600), never logged.
+(RabbitMQ 3.13's MQTT side crashes delivering these messages to MQTT subscribers, so downlink uses AMQP.)
+SPDX-License-Identifier: GPL-2.0-or-later"""
+import base64, logging, os, struct, sys, threading, time
+import pika
+import paho.mqtt.client as mqtt
+from pubsub import pub
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from meshtastic.protobuf import mqtt_pb2, mesh_pb2, portnums_pb2, atak_pb2
+from tak_meshtastic_gateway import tak_meshtastic_gateway as gw
+
+log = logging.getLogger("mqtt-proxy"); logging.basicConfig(level=logging.INFO, format="%(asctime)s mqtt-proxy %(message)s")
+ETC = os.environ.get("HN_ETC", "/etc/s1g-home-node")
+PW = open(os.path.join(ETC, "mqtt-meshtastic.secret"), encoding="utf-8").read().strip()
+PRIVATE = os.environ.get("MESH_PRIVATE_CHANNEL", "")
+PUBLIC = os.environ.get("MESH_PUBLIC_CHANNEL", "LongFast")
+try:
+    PRIV_KEY = base64.b64decode(open(os.path.join(ETC, "private-channel.key"), encoding="utf-8").read().strip()) if PRIVATE else b""
+except OSError:
+    PRIV_KEY = b""
+PUB_KEY = base64.b64decode("1PG7OiApB1nwvP+rz05pAQ==")      # Meshtastic default key ("AQ==")
+KEYS = {PUBLIC: PUB_KEY}
+if PRIVATE:
+    KEYS[PRIVATE] = PRIV_KEY
+PUB_PREFIX = os.environ.get("MESH_PUBLIC_PREFIX", "pub ").lower()
+POS_EVERY = int(os.environ.get("MESH_POSITION_EVERY_S", "600"))
+NODEINFO_EVERY = 3 * 3600
+MAX_PER_MIN = int(os.environ.get("MESH_MAX_PER_MIN", "6"))
+GW_ID = os.environ["GATEWAY_ID"]   # random "!xxxxxxxx", not the radio's own id, so the radio accepts our downlink
+
+state = {"iface": None, "n": 0, "down": 0, "sent": {}, "minute": [], "nodeinfo": {}}
+
+
+def chan_hash(name, key):
+    h = 0
+    for b in name.encode() + key:
+        h ^= b
+    return h
+
+
+def encrypt(key, pkt_id, frm, plain):
+    nonce = struct.pack("<QI", pkt_id, frm) + b"\0" * 4
+    enc = Cipher(algorithms.AES(key), modes.CTR(nonce)).encryptor()
+    return enc.update(plain) + enc.finalize()
+
+
+cli = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="home-node-usb-proxy")
+cli.username_pw_set("meshtastic", PW)
+cli.on_connect = lambda c, u, f, rc, p=None: log.info("broker connected rc=%s", rc)
+cli.on_disconnect = lambda c, u, f, rc, p=None: log.info("broker disconnected rc=%s", rc)
+cli.reconnect_delay_set(1, 30)
+cli.connect_async("127.0.0.1", 1883, keepalive=60); cli.loop_start()
+
+
+def allowed(key, every):
+    now = time.time()
+    if every and now - state["sent"].get(key, 0) < every:
+        return False
+    state["minute"] = [t for t in state["minute"] if now - t < 60]
+    if len(state["minute"]) >= MAX_PER_MIN:
+        return False
+    state["sent"][key] = now
+    state["minute"].append(now)
+    return True
+
+
+def to_radio(channel, pkt, data):
+    """Encrypt one Data payload for channel and hand it to the radio as MQTT downlink."""
+    iface, key = state["iface"], KEYS[channel]
+    if not iface or not key:
+        return
+    p = mesh_pb2.MeshPacket(); p.CopyFrom(pkt)
+    p.id = int.from_bytes(os.urandom(4), "little")
+    frm = getattr(p, "from")
+    p.ClearField("decoded")
+    p.encrypted = encrypt(key, p.id, frm, data.SerializeToString())
+    p.channel = chan_hash(channel, key)
+    se = mqtt_pb2.ServiceEnvelope(); se.packet.CopyFrom(p); se.channel_id = channel; se.gateway_id = GW_ID
+    iface.sendMqttClientProxyMessage(f"opentakserver/2/e/{channel}/{GW_ID}", se.SerializeToString())
+    state["down"] += 1
+    if state["down"] in (1, 10, 100) or state["down"] % 1000 == 0:
+        log.info("sent %d ATAK messages to the mesh (last: %s on %s)", state["down"],
+                 portnums_pb2.PortNum.Name(data.portnum), channel)
+
+
+def handle_down(channel, body):
+    """ATAK -> Meshtastic. OTS publishes every message once per channel; we decide here what goes where."""
+    se = mqtt_pb2.ServiceEnvelope(); se.ParseFromString(body)
+    p = se.packet
+    if not p.HasField("decoded"):
+        return
+    frm, d = getattr(p, "from"), p.decoded
+    port = d.portnum
+    if port == portnums_pb2.NODEINFO_APP:
+        state["nodeinfo"][frm] = (p, d)
+        if PRIVATE and channel == PRIVATE and allowed(("ni", frm), NODEINFO_EVERY):
+            to_radio(PRIVATE, p, d)
+        return
+    if PRIVATE and channel == PRIVATE:
+        if port == portnums_pb2.TEXT_MESSAGE_APP:
+            text = d.payload.decode("utf-8", "replace")
+            if text.lower().startswith(PUB_PREFIX):
+                d2 = mesh_pb2.Data(); d2.CopyFrom(d); d2.payload = text[len(PUB_PREFIX):].encode()
+                d = d2
+            if allowed(None, 0):
+                to_radio(PRIVATE, p, d)
+        elif port == portnums_pb2.ATAK_PLUGIN:
+            tp = atak_pb2.TAKPacket()
+            try:
+                tp.ParseFromString(d.payload); is_chat = tp.HasField("chat")
+            except Exception:
+                is_chat = False                    # unreadable here: treat as a position (throttled)
+            if allowed(None, 0) if is_chat else allowed(("pli", frm), POS_EVERY):
+                to_radio(PRIVATE, p, d)
+        elif port == portnums_pb2.POSITION_APP:
+            if allowed(("pos", frm), POS_EVERY):
+                to_radio(PRIVATE, p, d)
+    elif channel == PUBLIC and port == portnums_pb2.TEXT_MESSAGE_APP:
+        text = d.payload.decode("utf-8", "replace")
+        if not text.lower().startswith(PUB_PREFIX) or not text[len(PUB_PREFIX):].strip():
+            return                                    # without "pub " nothing goes public
+        ni = state["nodeinfo"].get(frm)
+        if ni and allowed(("pubni", frm), NODEINFO_EVERY):
+            to_radio(PUBLIC, *ni)                     # so public nodes see the sender's callsign
+        d2 = mesh_pb2.Data(); d2.CopyFrom(d); d2.payload = text[len(PUB_PREFIX):].encode()
+        if allowed(None, 0):
+            to_radio(PUBLIC, p, d2)
+
+
+def downlink_loop():
+    """Read OTS's outgoing Meshtastic traffic over AMQP (RabbitMQ 3.13's MQTT side crashes on these messages)."""
+    while True:
+        try:
+            conn = pika.BlockingConnection(pika.ConnectionParameters(
+                "127.0.0.1", credentials=pika.PlainCredentials("meshtastic", PW), heartbeat=60))
+            ch = conn.channel()
+            q = ch.queue_declare("mqtt-subscription-home-node-downlink", exclusive=True, auto_delete=True).method.queue
+            for c in KEYS:
+                ch.queue_bind(exchange="amq.topic", queue=q, routing_key=f"opentakserver.2.e.{c}.outgoing")
+            log.info("downlink: listening (private %s, public with '%s')", "on" if PRIV_KEY else "off", PUB_PREFIX.strip())
+
+            def cb(chn, m, props, body):
+                try:
+                    handle_down(m.routing_key.split(".")[3], body)
+                except Exception as e:
+                    log.info("downlink skipped: %s", type(e).__name__)
+            ch.basic_consume(q, cb, auto_ack=True)
+            ch.start_consuming()
+        except Exception as e:
+            log.info("downlink connection lost (%s); retry in 15 s", type(e).__name__)
+            time.sleep(15)
+
+
+threading.Thread(target=downlink_loop, daemon=True).start()
+
+
+def on_proxy(proxymessage, interface=None):
+    if interface is not None:
+        state["iface"] = interface
+    payload = proxymessage.data if proxymessage.HasField("data") else proxymessage.text.encode()
+    cli.publish(proxymessage.topic, payload, qos=0, retain=proxymessage.retained)
+    state["n"] += 1
+    if state["n"] in (1, 10, 100) or state["n"] % 1000 == 0:
+        log.info("forwarded %d MQTT messages from the radio (last topic %s)", state["n"], proxymessage.topic)
+
+
+def on_conn(interface, topic=pub.AUTO_TOPIC):
+    state["iface"] = interface
+    log.info("radio connected")
+
+
+pub.subscribe(on_proxy, "meshtastic.mqttclientproxymessage")
+pub.subscribe(on_conn, "meshtastic.connection.established")
+sys.exit(gw.main())

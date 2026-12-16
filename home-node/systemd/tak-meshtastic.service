@@ -1,0 +1,13 @@
+[Unit]
+Description=TAK <-> Meshtastic gateway (open-s1g-mesh home node)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/s1g-home-node/gateway.env
+ExecStart=@ROOT@/venv/bin/python3 @ROOT@/tools/tak-meshtastic-proxy -s @SERIAL@ -i @IP@
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

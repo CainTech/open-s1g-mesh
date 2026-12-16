@@ -80,3 +80,14 @@ interface's name and `bat0`. If the interface was renamed later, run `setup-node
 If the driver refuses MTU 1532 on the S1G interface, BATMAN-adv fragments 1500-byte frames (works,
 slightly slower). Narrower channels trade speed for range. `iw dev <s1g-iface> station dump` shows
 the per-peer bitrate and signal.
+
+## "this kernel's batman-adv has no BATMAN_V"
+
+Ubuntu's kernels (seen on 7.0.0-38 and 7.0.0-44, x86-64) build `batman-adv` with
+`# CONFIG_BATMAN_ADV_BATMAN_V is not set`, so only BATMAN_IV is available; Raspberry Pi OS kernels have both.
+Check with `batctl ra` (it lists the algorithms the module offers) or
+`grep BATMAN_ADV_BATMAN_V /boot/config-$(uname -r)`.
+
+Every node in a mesh must run the same algorithm. Either keep `BATMAN_ALGO="BATMAN_IV"` everywhere, or build
+batman-adv from the upstream release (https://www.open-mesh.org) with `CONFIG_BATMAN_ADV_BATMAN_V=y`, ideally
+through DKMS so it is rebuilt for each new kernel, on every node that lacks it.

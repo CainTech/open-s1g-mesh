@@ -1,0 +1,107 @@
+# open-s1g-mesh home node: OpenTAKServer stack. Host networking; all data under ${OTS_DIR}.
+# Run from the OpenTAKServer-Docker checkout (it supplies the nginx image and RabbitMQ config).
+# SPDX-License-Identifier: GPL-2.0-or-later
+x-ots: &ots
+  image: opentakserver:home-node
+  pull_policy: never
+  network_mode: host
+  restart: unless-stopped
+  tty: true
+  env_file: ots_config.env
+  volumes:
+    - ${OTS_DIR}/ots_data:/app/ots:rw
+  depends_on:
+    ots:
+      condition: service_healthy
+
+services:
+  ots-db:
+    image: imresamu/postgis:16-3.4   # multi-arch (arm64 + amd64) build of PostGIS
+    container_name: ots-db
+    network_mode: host
+    restart: unless-stopped
+    env_file: ots_config.env
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - ${OTS_DIR}/postgresql:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ots -d ots"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: rabbitmq
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./ots/configs/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./ots/configs/rabbitmq/99-opentakserver.conf:/etc/rabbitmq/conf.d/99-opentakserver.conf:ro
+      - ${OTS_DIR}/rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+
+  ots:
+    build:
+      context: ${HN_ROOT}/compose
+      network: host
+      args:
+        OTS_VERSION: ${OTS_VERSION}
+    image: opentakserver:home-node
+    container_name: opentakserver
+    network_mode: host
+    restart: unless-stopped
+    tty: true
+    env_file: ots_config.env
+    volumes:
+      - ${OTS_DIR}/ots_data:/app/ots:rw
+      - ${OTS_DIR}/map_tiles:/var/cache/opentakserver/tiles:rw
+    depends_on:
+      ots-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail http://127.0.0.1:8081/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  ots_cot_parser:
+    <<: *ots
+    container_name: ots_cot_parser
+    command: ["/app/venv/bin/cot_parser"]
+
+  ots_eud_handler:
+    <<: *ots
+    container_name: ots_eud_handler
+    command: ["/app/venv/bin/eud_handler"]
+
+  ots_eud_handler_ssl:
+    <<: *ots
+    container_name: ots_eud_handler_ssl
+    command: ["/app/venv/bin/eud_handler", "--ssl"]
+
+  nginx-proxy:
+    build:
+      context: .
+      dockerfile: ots/configs/nginx/Dockerfile
+      network: host
+    image: opentakserver-nginx:home-node
+    container_name: nginx-proxy
+    network_mode: host
+    restart: unless-stopped
+    env_file: ots_config.env
+    volumes:
+      - ${OTS_DIR}/ots_data/ca:/app/ots/ca:ro
+      - ${HN_ROOT}/compose/nginx:/etc/nginx/templates:ro
+    depends_on:
+      ots:
+        condition: service_healthy

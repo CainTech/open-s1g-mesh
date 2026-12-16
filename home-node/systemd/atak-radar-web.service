@@ -1,0 +1,15 @@
+[Unit]
+Description=Serve radar.kmz to ATAK (open-s1g-mesh home node)
+After=network-online.target
+
+[Service]
+EnvironmentFile=/etc/s1g-home-node/radar.env
+ExecStart=/usr/bin/python3 -m http.server ${RADAR_PORT} --directory /var/lib/atak-radar
+DynamicUser=yes
+StateDirectory=atak-radar
+StateDirectoryMode=0755
+Restart=always
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

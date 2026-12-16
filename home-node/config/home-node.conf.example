@@ -1,0 +1,62 @@
+# open-s1g-mesh home node - optional add-on. Copy to /etc/s1g-home-node/home-node.conf (install.sh does).
+# Shell syntax. Secrets are NOT kept here: the scripts generate them into /etc/s1g-home-node/*.secret (root 600).
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# ---- Which parts to set up (yes/no) ----
+ENABLE_TAK="yes"          # OpenTAKServer in Docker: ATAK/iTAK/WinTAK server, web UI, data packages
+ENABLE_MESHTASTIC="no"    # TAK <-> Meshtastic gateway (needs a Meshtastic radio on USB, and ENABLE_TAK)
+ENABLE_MEDIAMTX="yes"     # video server; streams need a TAK login (needs ENABLE_TAK)
+ENABLE_RADAR="yes"        # NEXRAD weather radar overlay for ATAK (US only; data from Iowa Environmental Mesonet)
+ENABLE_MAPS="yes"         # online map sources for ATAK (USGS satellite/topo, Esri satellite/streets)
+ENABLE_FIREWALL="yes"     # nftables: allow LAN, trusted interfaces and Tailscale; drop the rest
+ENABLE_TIME="yes"         # chrony with the servers below
+
+# ---- Storage ----
+# Everything the TAK server keeps (database, certificates, uploads) goes here. Use an SSD, not the SD card.
+DATA_DIR="/srv/home-node"
+
+# ---- TAK server ----
+# Addresses phones use to reach this node (LAN IP, Tailscale IP, hostname). The first one is used in links
+# inside data packages (radar), so make it the one that works everywhere (e.g. the Tailscale IP).
+SERVER_ADDRESSES=""       # e.g. "100.64.0.10 192.168.1.20 home-node"
+OTS_DOCKER_REPO="https://github.com/brian7704/OpenTAKServer-Docker.git"
+OTS_DOCKER_REF="master"   # pin a commit for repeatable builds
+# OpenTAKServer version from PyPI ("" = latest at build time)
+OTS_VERSION=""
+# Plain (no login) CoT on TCP/UDP 8087. Convenient on a private LAN, but anyone who can reach it can put
+# markers on everyone's map. "no" keeps only the TLS port 8089 (logins and certificates).
+OTS_PLAIN_COT="no"
+
+# ---- Meshtastic gateway ----
+MESHTASTIC_SERIAL="/dev/ttyACM0"
+# LoRa region of the radio, as Meshtastic names it (US, EU_868, ANZ, ...). No default on purpose:
+# only configure-radio.sh uses it, and it must match where you operate.
+MESH_LORA_REGION=""
+# IP of the interface ATAK multicast arrives on (the LAN or mesh address of this node)
+MESHTASTIC_GATEWAY_IP=""
+# Public channel (default key). Only ATAK chat that starts with MESH_PUBLIC_PREFIX goes out here;
+# positions never do.
+MESH_PUBLIC_CHANNEL="LongFast"
+MESH_PUBLIC_PREFIX="pub "
+# Private channel name ("" = none). A random AES-256 key is generated into
+# /etc/s1g-home-node/private-channel.key; share it with your own radios only.
+MESH_PRIVATE_CHANNEL=""
+MESH_POSITION_EVERY_S="600"   # at most one position per ATAK user per this many seconds on LoRa
+MESH_MAX_PER_MIN="6"          # hard cap on everything sent to the radio
+
+# ---- Video ----
+MEDIAMTX_VERSION="v1.22.1"
+
+# ---- Radar ----
+# Area as west,south,east,north in degrees. Example: Oklahoma and neighbours.
+RADAR_BBOX="-106,31,-91,39.5"
+RADAR_PORT="8098"
+
+# ---- Firewall ----
+LAN_IFACE="eth0"                  # LAN: allowed from private addresses only
+TRUSTED_IFACES="tailscale0 bat0"  # fully trusted (Tailscale, the HaLow mesh)
+# Interfaces to treat as untrusted guests (nothing allowed in). Leave empty if none.
+GUEST_IFACES=""
+
+# ---- Time ----
+TIME_SERVERS="pool.ntp.org"       # space separated; put a local GPS time server first if you have one

@@ -1,0 +1,15 @@
+[Unit]
+Description=MediaMTX video server (open-s1g-mesh home node)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/mediamtx/mediamtx /opt/mediamtx/mediamtx.yml
+WorkingDirectory=/opt/mediamtx
+Restart=always
+RestartSec=5
+DynamicUser=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

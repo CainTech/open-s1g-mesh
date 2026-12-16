@@ -1,0 +1,13 @@
+[Unit]
+Description=open-s1g-mesh home node firewall
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/s1g-home-node.nft
+ExecStop=/usr/sbin/nft delete table inet s1g_home_node
+
+[Install]
+WantedBy=multi-user.target

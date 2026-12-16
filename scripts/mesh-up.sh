@@ -97,6 +97,12 @@ iw dev "$IF_S1G" set power_save off 2>/dev/null
 
 # 4. BATMAN-adv on top of the mesh interface
 modprobe batman-adv
+# Some distribution kernels (Ubuntu's, for one) build batman-adv without BATMAN_V. Check before using it,
+# so a mixed mesh doesn't form silently: every node must run the same algorithm.
+if [ "${BATMAN_ALGO:-BATMAN_IV}" = "BATMAN_V" ] && ! batctl ra 2>/dev/null | grep -q BATMAN_V; then
+    die "BATMAN_ALGO=BATMAN_V, but this kernel's batman-adv has no BATMAN_V (CONFIG_BATMAN_ADV_BATMAN_V is off).
+    Use BATMAN_IV on every node, or build batman-adv with BATMAN_V (see docs/TROUBLESHOOTING.md)."
+fi
 batctl ra "${BATMAN_ALGO:-BATMAN_IV}" 2>/dev/null
 run batctl if add "$IF_S1G"
 # bat0 gets a NEW random MAC each time it is created. Give it a fixed, locally administered MAC

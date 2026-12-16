@@ -8,6 +8,9 @@ file, no daemons of its own.
 It does the mesh and nothing else. You get a `bat0` interface that reaches every node; what you run
 over it (addressing, DHCP, bridges, firewalls, access points, apps) is up to you.
 
+Optional: the **[home node add-on](home-node/README.md)** turns one node into a field server for ATAK
+phones (TAK server, video, Meshtastic gateway, maps, weather radar).
+
 > **Read [SAFETY-AND-REGULATORY.md](SAFETY-AND-REGULATORY.md) before you power on a radio.**
 > Sub-GHz rules differ by country. This project ships **no default region and no default
 > channel**, and refuses to start until you set them. **You, the operator, are responsible for
