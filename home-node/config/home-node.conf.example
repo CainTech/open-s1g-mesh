@@ -43,6 +43,7 @@ MESH_PUBLIC_PREFIX="pub "
 MESH_PRIVATE_CHANNEL=""
 MESH_POSITION_EVERY_S="600"   # at most one position per ATAK user per this many seconds on LoRa
 MESH_MAX_PER_MIN="6"          # hard cap on everything sent to the radio
+MESH_MAP_NODES="yes"          # other Meshtastic radios heard over the air show on the ATAK map (neutral markers)
 
 # ---- Video ----
 MEDIAMTX_VERSION="v1.22.1"

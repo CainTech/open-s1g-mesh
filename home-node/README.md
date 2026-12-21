@@ -15,7 +15,7 @@ node, usually the one on your roof or mast with internet, into a small field ser
 | Time | chrony with your servers (a GPS time server first, if you have one) | `ENABLE_TIME` |
 
 Based on the author's working roof node, a **Raspberry Pi 5 (Raspberry Pi OS Trixie, 64-bit)** with a USB SSD.
-**The installer scripts are new in 1.0.1 and have not yet been run on a fresh install:** treat this release as a
+**The installer scripts (new in 1.0.1) have not yet been run on a fresh install; the 1.0.2 Meshtastic gateway fixes run on the author's roof node:** treat this release as a
 preview and please open an issue if a step fails. It should also run on x86-64 Ubuntu 24.04. Every part is optional.
 
 > Same rules as the mesh: **read [SAFETY-AND-REGULATORY.md](../SAFETY-AND-REGULATORY.md)**. The

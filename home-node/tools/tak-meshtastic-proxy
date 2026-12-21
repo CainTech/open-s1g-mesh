@@ -181,6 +181,83 @@ def on_conn(interface, topic=pub.AUTO_TOPIC):
     log.info("radio connected")
 
 
+def on_lost(interface, topic=pub.AUTO_TOPIC):
+    # The stock gateway's reconnect can fail for good after a USB reset (FileNotFoundError) and then sits
+    # there dead. Exit instead: systemd (Restart=always, RestartSec=10) starts a clean gateway.
+    log.error("radio connection lost; exiting so systemd restarts the gateway")
+    os._exit(1)
+
+
+# ---- Meshtastic radios on the ATAK map ----
+# Every POSITION the radio decodes over the air from another node becomes a neutral marker in the TAK
+# server (plain CoT to TAK_COT, default 127.0.0.1:8087; the home-node firewall always allows lo),
+# at most once a minute per node, stale after 30 min, named from NODEINFO. Packets that reached the
+# radio via MQTT are skipped: those are the TAK server's own ATAK users sent to the mesh, and mapping
+# them would put every phone on the map twice. MESH_MAP_NODES=no turns this off.
+import html as _html, socket as _socket
+MAP_NODES = os.environ.get("MESH_MAP_NODES", "yes").lower() in ("yes", "1", "true")
+_cot_host, _, _cot_port = os.environ.get("TAK_COT", "127.0.0.1:8087").rpartition(":")
+MESH_NAMES, MESH_LAST, MESH_EVERY, MESH_STALE = {}, {}, 60, 1800
+
+
+def _mesh_cot(xml):
+    try:
+        with _socket.create_connection((_cot_host or "127.0.0.1", int(_cot_port)), timeout=5) as s:
+            s.sendall(xml.encode())
+    except OSError as e:
+        log.info("mesh->TAK send failed: %s", e)
+
+
+def on_mesh_packet(packet, interface):      # signature must match the stock gateway's listener (pubsub)
+    if not MAP_NODES:
+        return
+    try:
+        dec = packet.get("decoded") or {}
+        port, frm = dec.get("portnum"), packet.get("from")
+        my = getattr(getattr(interface, "myInfo", None), "my_node_num", None)
+        if frm is None or frm == my:
+            return
+        if packet.get("viaMqtt") or packet.get("transportMechanism") in ("TRANSPORT_MQTT", 5):
+            return
+        if port == "NODEINFO_APP":
+            u = dec.get("user") or {}
+            nm = (u.get("longName") or u.get("shortName") or "").strip()
+            if nm:
+                MESH_NAMES[frm] = nm[:40]
+            return
+        if port != "POSITION_APP":
+            return
+        p = dec.get("position") or {}
+        lat = p.get("latitude", p["latitudeI"] / 1e7 if "latitudeI" in p else None)
+        lon = p.get("longitude", p["longitudeI"] / 1e7 if "longitudeI" in p else None)
+        if lat is None or lon is None or (abs(lat) < 1e-6 and abs(lon) < 1e-6):
+            return
+        now = time.time()
+        if now - MESH_LAST.get(frm, 0) < MESH_EVERY:
+            return
+        MESH_LAST[frm] = now
+        hexid = f"{frm:08x}"
+        if frm not in MESH_NAMES and getattr(interface, "nodes", None):
+            u = (interface.nodes.get(f"!{hexid}") or {}).get("user") or {}
+            if u.get("longName"):
+                MESH_NAMES[frm] = u["longName"][:40]
+        name = MESH_NAMES.get(frm) or f"Mesh !{hexid}"
+        alt = p.get("altitude", 0)
+        t = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+        st = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + MESH_STALE))
+        snr = packet.get("rxSnr")
+        rem = f"Meshtastic !{hexid}, heard by the gateway radio" + (f", SNR {snr}" if snr is not None else "")
+        _mesh_cot(f'<?xml version="1.0" encoding="UTF-8"?><event version="2.0" uid="MESHTASTIC-{hexid}" '
+                  f'type="a-n-G" how="m-g" time="{t}" start="{t}" stale="{st}">'
+                  f'<point lat="{lat:.6f}" lon="{lon:.6f}" hae="{alt}" ce="50" le="50"/>'
+                  f'<detail><contact callsign="{_html.escape(name)}"/><remarks>{_html.escape(rem)}</remarks></detail></event>')
+        log.info("mesh position -> TAK: %s (!%s)", name, hexid)
+    except Exception as e:                  # never take the gateway down
+        log.info("mesh->TAK skipped a packet: %s", type(e).__name__)
+
+
 pub.subscribe(on_proxy, "meshtastic.mqttclientproxymessage")
 pub.subscribe(on_conn, "meshtastic.connection.established")
+pub.subscribe(on_lost, "meshtastic.connection.lost")
+pub.subscribe(on_mesh_packet, "meshtastic.receive")
 sys.exit(gw.main())
