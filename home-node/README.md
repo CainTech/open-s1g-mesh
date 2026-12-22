@@ -15,8 +15,10 @@ node, usually the one on your roof or mast with internet, into a small field ser
 | Time | chrony with your servers (a GPS time server first, if you have one) | `ENABLE_TIME` |
 
 Based on the author's working roof node, a **Raspberry Pi 5 (Raspberry Pi OS Trixie, 64-bit)** with a USB SSD.
-**The installer scripts (new in 1.0.1) have not yet been run on a fresh install; the 1.0.2 Meshtastic gateway fixes run on the author's roof node:** treat this release as a
-preview and please open an issue if a step fails. It should also run on x86-64 Ubuntu 24.04. Every part is optional.
+**Tested in 1.0.3:** a fresh install from this README on that Pi 5 (with an MM8108 USB HaLow radio and a
+XIAO ESP32-S3 Meshtastic radio) passed every step, including a reboot and a radio unplug. Phone enrolment was
+not repeated in that test. It should also run on x86-64 Ubuntu 24.04 (untested). Every part is optional;
+please open an issue if a step fails.
 
 > Same rules as the mesh: **read [SAFETY-AND-REGULATORY.md](../SAFETY-AND-REGULATORY.md)**. The
 > Meshtastic radio has its own region setting (`MESH_LORA_REGION`, no default). Not for life-safety use.
@@ -48,6 +50,9 @@ Then:
   `tools/configure-radio.sh`. In ATAK, chat goes to the private channel; start a message with `pub `
   to also send it on the public channel. Your own radios need the private key from
   `/etc/s1g-home-node/private-channel.key`: share it only with people you trust.
+  **Radio already has a private channel?** Before running `40-meshtastic.sh`, put that channel's key
+  (base64, as `meshtastic --info` shows it) in `private-channel.key` (root, mode 600), and skip
+  `configure-radio.sh`, so the TAK server and your radios use the same key.
 - **Health:** `sudo /opt/s1g-home-node/scripts/home-status.sh`
 
 Each `scripts/NN-*.sh` can be run on its own and again later; they keep what is already set up.

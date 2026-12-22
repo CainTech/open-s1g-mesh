@@ -54,7 +54,7 @@ RADAR_BBOX="-106,31,-91,39.5"
 RADAR_PORT="8098"
 
 # ---- Firewall ----
-LAN_IFACE="eth0"                  # LAN: allowed from private addresses only
+LAN_IFACE="eth0"                  # LAN: allowed from private addresses only. Several allowed: "eth0 wlan0"
 TRUSTED_IFACES="tailscale0 bat0"  # fully trusted (Tailscale, the HaLow mesh)
 # Interfaces to treat as untrusted guests (nothing allowed in). Leave empty if none.
 GUEST_IFACES=""

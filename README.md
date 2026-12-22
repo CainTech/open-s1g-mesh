@@ -56,6 +56,7 @@ by the author.
 On each machine:
 
 ```bash
+sudo apt install -y git                    # Raspberry Pi OS Lite has no git
 git clone <this repository> && cd open-s1g-mesh
 sudo ./install.sh                          # copies scripts to /opt/s1g-mesh, example config to /etc/s1g-mesh
 sudo nano /etc/s1g-mesh/mesh.conf          # region, channel, mesh ID + password

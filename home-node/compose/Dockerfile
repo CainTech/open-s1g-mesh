@@ -2,7 +2,7 @@
 FROM python:3.12-slim
 ARG OTS_VERSION=
 RUN addgroup --gid 1024 ots && \
-    adduser --home /app --disabled-password --gecos "" --force-badname --gid 1024 ots && \
+    adduser --home /app --disabled-password --gecos "" --force-badname --uid 1024 --gid 1024 ots && \
     apt-get update && apt-get install -y --no-install-recommends curl git ffmpeg libpq-dev gcc libc6-dev && \
     rm -rf /var/lib/apt/lists/*
 COPY --chmod=0755 entrypoint.sh /entrypoint.sh

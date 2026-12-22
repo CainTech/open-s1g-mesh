@@ -19,7 +19,7 @@ if [ ! -x "$DEST/mediamtx" ] || ! "$DEST/mediamtx" --version 2>/dev/null | grep 
     FILE="mediamtx_${MEDIAMTX_VERSION}_${ARCH}.tar.gz"
     curl -fsSL -o "$TMP/$FILE" "$BASE/$FILE"
     curl -fsSL -o "$TMP/checksums.sha256" "$BASE/checksums.sha256"
-    (cd "$TMP" && grep " $FILE\$" checksums.sha256 | sha256sum -c --quiet -) || die "MediaMTX checksum mismatch."
+    (cd "$TMP" && grep -E "[ *]${FILE//./\\.}\$" checksums.sha256 | sha256sum -c --quiet -) || die "MediaMTX checksum mismatch."
     mkdir -p "$DEST"
     [ -f "$DEST/mediamtx.yml" ] && cp -a "$DEST/mediamtx.yml" "$DEST/mediamtx.yml.bak-$(date +%Y%m%d-%H%M)"
     tar -xzf "$TMP/$FILE" -C "$DEST" mediamtx mediamtx.yml

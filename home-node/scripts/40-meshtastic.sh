@@ -9,7 +9,7 @@ HN_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 need_root; hn_load_config; hn_validate
 
 # --- Python environment ---
-apt-get install -y python3-venv >/dev/null
+apt-get install -y python3-venv python3-dev build-essential libxml2-dev libxslt1-dev >/dev/null   # lxml (needed by the gateway) has no wheel for every Python/arch
 [ -x "$HN_VENV/bin/python3" ] || python3 -m venv "$HN_VENV"
 "$HN_VENV/bin/pip" install -q --upgrade pip
 "$HN_VENV/bin/pip" install -q tak-meshtastic-gateway meshtastic paho-mqtt pika cryptography pypubsub
@@ -67,6 +67,9 @@ want = [(os.environ["PUB"], b"\x01")]
 if os.environ.get("PRIV"):
     want.append((os.environ["PRIV"], base64.b64decode(open("/tmp/privkey").read().strip())))
 with app.app_context():
+    # OpenTAKServer 1.8.x defaults this to a list but uses it as a dict (name -> key) once running.
+    if not isinstance(app.config.get("OTS_MESHTASTIC_DOWNLINK_CHANNELS"), dict):
+        app.config["OTS_MESHTASTIC_DOWNLINK_CHANNELS"] = {}
     for name, psk in want:
         if db.session.query(MeshtasticChannel).filter_by(name=name).first():
             print(f"  [OK]   OTS already has channel {name}"); continue
